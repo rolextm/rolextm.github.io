@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KD11-B · Microcode and PROM Explorer</title>
+<style>
+:root{color-scheme:light dark}body{font:16px/1.45 system-ui,sans-serif;max-width:76rem;margin:auto;padding:1rem}
+h1,h2{line-height:1.2}nav a,label{display:inline-block;margin:0 1rem .5rem 0}section{margin:2rem 0}
+input,select,button{font:inherit}input[type=text]{width:8em}button{cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #92999b}
+thead th{background:#33444b;color:white}caption{text-align:left;font-weight:bold;margin:.4rem 0}
+.scroll{overflow-x:auto}.line{padding:.5rem .75rem;border-left:4px solid #378b80}
+summary{cursor:pointer}code{font-size:1em}.bad{color:#b54518;font-weight:bold}td button{font:inherit;padding:.05rem .4rem}
+#lines td{vertical-align:top}.driver+.driver{border-top:1px dotted #92999b;margin-top:.3rem;padding-top:.3rem}
+.driver small,#lines td>small{display:block}.probe{white-space:nowrap}fieldset{margin:.5rem 0}#s3{font-weight:bold}
+@media print{input[type=file],button,nav{display:none}body{max-width:none}}
+</style></head>
+<body><header><h1>KD11-B · From microstep to probe point</h1>
+<p>For the M7260 and M7261 boards in the July 1976 engineering drawings.
+<b>Addresses and data words are octal; bit and pin numbers are decimal.</b>
+The first table predicts wire levels; the second shows programmed ROM values. Neither is a measurement. An enabled open-collector (OC) output
+pulls the line low for a 0 and releases it for a 1. Another driver can still hold the line low.
+A disabled tri-state output is high impedance. If the driver type is unknown, only the ROM bit is shown.</p>
+<nav><a href="#micro">MPC → signals</a> <a href="#physical">PROM + address → outputs</a>
+<a href="KD11B-S3.html">Trace S3 by opcode and chip enable</a></nav></header>
+<noscript>Enable JavaScript in your browser to use the lookup tables.</noscript>
+<main><section id="micro"><h2>1 · Microprogram counter (MPC) → signals and pins</h2>
+<label>MPC (000–377) <input id="mpc" type="text" value="163" spellcheck="false"></label>
+<label>IR (octal; blank if unknown) <input id="ir" type="text" value="110415" spellcheck="false"></label>
+<label>Filter <input id="filter" type="text" placeholder="S3, E053/7, BUT…" spellcheck="false"></label>
+<button id="example" type="button">Load MOVB example</button>
+<details><summary>Operating assumptions and measured pin levels</summary>
+<fieldset><legend>At the selected microstep</legend>
+<label><input id="normal" type="checkbox" checked> Normal execution: BUS ERROR and PROC INIT low</label>
+<p>Auto uses the wiring and the IR. At D1-4 (163) it assumes the expected AUX control is active;
+at other steps the AUX latch is unknown. The listing’s AUX bit is <b>PRE AUX</b>, not the present enable.
+Pin overrides apply only to this MPC/IR; changing either clears them.</p>
+<label>M7260 E053/15 · AUX <select id="aux"></select></label>
+<label>M7260 E054/15 &amp; E066/15 · SOP <select id="sop"></select></label>
+<label>M7260 E059/14 · BUT DESTINATION L (A4) <select id="dest"></select></label>
+<label>M7261 E114/13 &amp; 14 <select id="e114"></select></label>
+<p>Follow the enables: E091/11 (M7261) selects A4 on E059 (M7260). E059/6 feeds E114/13;
+E114/14 is PROC INIT. E054/15 and E066/15 go low when E059/3 (CAL SOURCE L) is high
+and E053/15 (AUX CONTROL L) is low. See <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=69">DPF</a>,
+<a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=70">DPG</a> and <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=91">CONF</a>.</p>
+</fieldset></details>
+<p id="step" class="line" aria-live="polite"></p>
+<p id="s3" aria-live="polite"></p>
+<div class="scroll"><table><caption>Control-store signals and the outputs connected to each wire · ALU first</caption>
+<thead><tr><th>CS bit</th><th>Field</th><th>Wire / path</th><th>Expected level</th>
+<th>Drivers · pin, board, contribution, physical address and enable</th></tr></thead><tbody id="lines"></tbody></table></div>
+<p><b>Probe tip:</b> All pins on one wire read the same voltage, even the ones releasing it. To identify a driver,
+check its address and enable in the same microstep. One enabled zero is enough for Low. High requires every
+driver to release and a working pull-up. The six ALU control wires have a complete driver list
+(Maintenance Manual, Table 4-1). Other rows show known contributors; a release alone does not establish High.
+For paths through gates, the level is at the PROM pin, not the downstream signal.</p>
+<p>Select a physical address beside any PROM driver to inspect its word.
+<b>ROM ADRS (1)H</b>: pin address = MPC. <b>ROM ADRS (1)L</b>: pin address = MPC XOR 377.
+The NXT base is not necessarily the next microstep: a branch can set additional address bits.
+Auxiliary PROM addresses come from IR bits and control signals, not from the MPC address bus.</p></section>
+<section id="physical"><h2>2 · PROM + physical address → outputs</h2>
+<label>PROM <select id="chip"></select></label>
+<label>Address at the A pins <input type="text" id="addr" value="011" spellcheck="false"></label>
+<button id="export" type="button">Export all addresses for this PROM as CSV</button>
+<p id="word" class="line" aria-live="polite"></p>
+<div class="scroll"><table><thead><tr><th>Data bit</th><th>IC pin</th><th>Signal / path</th>
+<th>ROM bit</th><th>Output when enabled</th><th>Your dump</th></tr></thead><tbody id="outputs"></tbody></table></div>
+<p id="pins"></p><p id="note"></p>
+<details><summary>Compare a PROM dump (optional; stays in your browser)</summary>
+<p>Use a raw binary file in <b>physical</b> address order, one byte per address. For a 4-bit PROM, put the nibble
+in bits 3…0 and leave bits 7…4 clear. Mirrored EPROM images and JEDEC files are not supported.
+The dump never changes the reference. If DEC did not list an address, its dump value is not a known-good value.</p>
+<label>Binary file for this PROM <input type="file" id="bin"></label><button id="clear" type="button">Remove dump</button>
+<p id="dumpstatus" aria-live="polite"></p></details></section></main>
+<footer><b>Sources:</b> <a href="kd11b-microcode-1976.txt">Microcode transcription (OCR)</a> · <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=53">DEC binary listing</a> ·
+<a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=60">Microstep ↔ address</a> · <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=91">CONF</a> ·
+<a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=92">CONG</a> · <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=64">DPA (S3 inverter)</a> · <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=69">DPF</a> · <a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=70">DPG</a> ·
+<a href="https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page=90">CONE</a> · <a href="KD11B-MPC.csv">MPC table (CSV · raw bits)</a>.
+Check the drawings for your board revision. The 42 addresses omitted from the microcode listing are marked unknown.</footer>
+<script id="model" type="application/json">{"chips":[{"board":"M7261","chip":"E102","part":"23-A04A2","page":91,"kind":"OC","mask":0,"msb":39,"words":[5,5,null,15,14,6,9,15,5,5,6,13,5,9,15,10,13,5,14,14,14,14,14,14,5,2,14,14,14,10,14,13,3,3,5,5,null,5,15,15,14,5,13,0,null,null,null,3,5,15,13,13,5,3,null,1,12,12,7,null,1,12,null,13,2,9,null,7,2,2,12,8,13,1,13,12,null,12,13,3,null,null,null,10,10,10,10,10,10,10,9,null,4,10,10,9,9,9,9,12,8,0,13,9,null,1,13,5,5,2,9,9,12,null,2,2,3,1,8,15,null,null,8,8,9,null,8,15,7,15,null,5,4,3,7,15,9,15,4,15,7,14,4,14,14,6,6,6,6,2,5,6,6,6,6,null,6,6,6,3,9,1,null,null,15,5,5,6,8,5,5,5,5,5,5,3,13,4,7,4,4,13,null,null,10,null,12,5,5,null,4,null,7,15,3,0,13,13,null,2,11,0,2,3,0,0,4,3,11,13,2,null,1,5,3,null,8,1,13,13,12,13,null,3,0,7,10,13,null,null,2,12,11,3,8,8,8,8,null,3,null,13,null,null,12,0,null,3,null,3,3,8,3,0,null,null],"pins":[{"pin":12,"signal":"CONF MPC 04 L"},{"pin":11,"signal":"CONF MPC 05 L"},{"pin":10,"signal":"CONF MPC 06 L"},{"pin":9,"signal":"CONF MPC 07 L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)H","Pin 6 · CONF ROM ADRS 01 (1)H","Pin 7 · CONF ROM ADRS 02 (1)H","Pin 4 · CONF ROM ADRS 03 (1)H","Pin 3 · CONF ROM ADRS 04 (1)H","Pin 2 · CONF ROM ADRS 05 (1)H","Pin 1 · CONF ROM ADRS 06 (1)H","Pin 15 · CONF ROM ADRS 07 (1)H"]},{"board":"M7261","chip":"E112","part":"23-A10A2","page":91,"kind":"OC","mask":255,"msb":35,"words":[null,null,8,3,12,13,0,null,13,null,11,14,null,null,7,null,10,null,10,11,12,13,10,5,3,11,null,null,15,2,15,14,4,null,15,10,15,15,14,12,null,13,9,15,null,14,15,9,8,1,6,5,12,0,2,11,9,null,15,15,3,15,3,15,null,7,null,11,10,13,null,12,null,null,15,10,11,3,13,15,10,0,1,2,3,4,5,12,9,8,9,8,null,null,8,5,10,0,1,2,null,3,5,6,7,6,5,10,11,12,13,13,5,12,10,9,0,14,3,12,1,1,14,15,11,null,8,7,9,0,null,11,3,4,null,null,5,5,13,11,3,5,null,7,13,11,5,15,10,15,7,null,9,15,0,1,10,12,13,14,15,0,1,3,null,10,5,6,7,8,9,10,11,null,null,null,7,15,2,null,7,15,14,14,15,6,6,15,15,null,3,13,0,null,0,6,null,15,5,6,9,null,10,10,15,4,14,10,15,null,null,null,10,8,5,15,14,12,10,null,10,10,13,10,6,0,3,2,3,4,7,11,7,8,9,6,11,12,10,5,3,0,8,11,15,15,10,10,14,2,14,1,11,null,10,14],"pins":[{"pin":12,"signal":"CONF MPC 00 L"},{"pin":11,"signal":"CONF MPC 01 L"},{"pin":10,"signal":"CONF MPC 02 L"},{"pin":9,"signal":"CONF MPC 03 L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)L","Pin 6 · CONF ROM ADRS 01 (1)L","Pin 7 · CONF ROM ADRS 02 (1)L","Pin 4 · CONF ROM ADRS 03 (1)L","Pin 3 · CONF ROM ADRS 04 (1)L","Pin 2 · CONF ROM ADRS 05 (1)L","Pin 1 · CONF ROM ADRS 06 (1)L","Pin 15 · CONF ROM ADRS 07 (1)L"]},{"board":"M7261","chip":"E114","part":"23-A11A2","page":91,"kind":"OC","mask":255,"msb":31,"words":[null,null,0,0,5,5,5,null,5,null,5,0,null,null,0,null,0,null,5,5,5,5,0,0,0,0,null,null,0,0,5,0,5,null,0,0,0,5,6,14,null,0,0,0,null,0,5,0,0,0,6,0,0,6,15,6,0,null,0,5,15,0,6,6,null,0,null,5,0,3,null,0,null,null,5,0,5,9,5,5,0,6,0,0,0,5,9,5,5,9,5,0,null,null,0,15,0,5,6,0,null,0,5,6,0,0,0,5,0,5,6,14,0,0,0,5,9,0,9,5,0,0,0,0,0,null,0,0,14,14,null,14,14,14,null,null,14,14,15,15,15,15,null,6,5,5,15,0,0,5,1,null,6,5,0,14,0,0,0,0,0,0,0,0,null,5,0,0,0,0,0,0,0,null,null,null,0,4,0,null,9,2,9,0,0,6,0,5,0,null,0,3,5,null,6,6,null,5,0,5,0,null,5,0,0,0,5,0,0,null,null,null,6,0,9,0,5,0,0,null,0,0,0,0,0,5,6,0,5,6,14,6,0,5,6,14,14,14,0,0,5,6,12,5,0,14,0,0,5,14,0,9,5,null,0,0],"pins":[{"pin":12,"signal":"CONF ALU S0 L"},{"pin":11,"signal":"CONF ALU S1 L"},{"pin":10,"signal":"CONF ALU S2 L"},{"pin":9,"signal":"CONF ALU S3 L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)L","Pin 6 · CONF ROM ADRS 01 (1)L","Pin 7 · CONF ROM ADRS 02 (1)L","Pin 4 · CONF ROM ADRS 03 (1)L","Pin 3 · CONF ROM ADRS 04 (1)L","Pin 2 · CONF ROM ADRS 05 (1)L","Pin 1 · CONF ROM ADRS 06 (1)L","Pin 15 · CONF ROM ADRS 07 (1)L"]},{"board":"M7261","chip":"E103","part":"23-A20A2","page":91,"kind":"OC","mask":0,"msb":27,"words":[11,11,null,11,3,11,2,11,11,11,1,11,11,3,7,11,9,11,1,1,1,7,11,11,3,1,7,11,11,3,11,11,11,11,11,11,null,11,11,11,9,3,11,7,null,null,null,11,11,11,11,11,11,11,null,9,11,11,11,null,7,7,null,11,11,11,null,11,11,11,3,11,11,3,11,3,null,11,11,11,null,null,null,9,9,9,9,9,9,11,11,null,11,9,9,9,9,9,9,11,1,2,11,3,null,11,11,11,10,15,11,11,7,null,15,15,15,15,1,1,null,null,1,1,1,null,1,1,11,11,null,11,11,11,11,11,11,3,11,3,11,11,11,11,1,7,11,11,11,11,11,11,7,11,11,null,11,7,11,11,15,11,null,null,11,11,3,11,11,3,11,11,11,11,7,11,11,11,3,11,11,11,null,null,9,null,11,11,11,null,11,null,3,7,11,11,11,11,null,11,7,11,7,11,11,7,11,11,11,11,11,null,9,11,11,null,2,7,11,11,11,11,null,11,9,11,9,11,null,null,9,11,11,11,10,10,10,10,null,11,null,9,null,null,11,11,null,11,null,11,11,10,11,11,null,null],"pins":[{"pin":12,"signal":"CONF PRE AUX L"},{"pin":11,"signal":"CONF F SHIFT L"},{"pin":10,"signal":"CONF CIN H"},{"pin":9,"signal":"CONF ALU MODE H"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)H","Pin 6 · CONF ROM ADRS 01 (1)H","Pin 7 · CONF ROM ADRS 02 (1)H","Pin 4 · CONF ROM ADRS 03 (1)H","Pin 3 · CONF ROM ADRS 04 (1)H","Pin 2 · CONF ROM ADRS 05 (1)H","Pin 1 · CONF ROM ADRS 06 (1)H","Pin 15 · CONF ROM ADRS 07 (1)H"]},{"board":"M7261","chip":"E105","part":"23-A16A2","page":92,"kind":"OC","mask":0,"msb":23,"words":[11,13,null,15,13,13,9,11,13,13,9,9,9,9,9,9,9,9,9,9,9,13,13,9,9,9,13,13,9,9,13,9,9,13,11,11,null,13,13,11,9,13,9,13,null,null,null,9,9,9,13,9,15,9,null,9,9,9,8,null,11,13,null,13,9,9,null,8,13,8,9,9,9,8,1,9,null,13,1,13,null,null,null,9,9,9,9,9,9,9,11,null,9,9,9,9,9,9,9,9,9,0,13,13,null,9,9,13,9,11,11,11,9,null,11,11,11,11,9,9,null,null,9,9,9,null,9,9,9,9,null,9,9,9,9,9,11,9,9,9,13,13,13,13,9,13,13,9,13,9,9,13,13,13,13,null,13,13,13,1,11,9,null,null,9,15,13,13,11,13,13,13,15,13,15,1,13,11,13,9,11,13,null,null,9,null,9,9,9,null,9,null,8,9,15,9,9,9,null,9,13,9,15,15,15,15,13,15,9,13,15,null,9,15,9,null,9,9,9,9,9,9,null,15,9,9,9,9,null,null,9,13,9,1,11,11,11,11,null,9,null,9,null,null,9,13,null,15,null,15,9,11,9,9,null,null],"pins":[{"pin":12,"signal":"CONG ENAB IN PAUSE L"},{"pin":11,"signal":"CONG ROM SPA 03 H"},{"pin":10,"signal":"CONG ROM SPA 01 H"},{"pin":9,"signal":"CONG LOAD PSW L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)H","Pin 6 · CONF ROM ADRS 01 (1)H","Pin 7 · CONF ROM ADRS 02 (1)H","Pin 4 · CONF ROM ADRS 03 (1)H","Pin 3 · CONF ROM ADRS 04 (1)H","Pin 2 · CONF ROM ADRS 05 (1)H","Pin 1 · CONF ROM ADRS 06 (1)H","Pin 15 · CONF ROM ADRS 07 (1)H"]},{"board":"M7261","chip":"E115","part":"23-A13A2","page":92,"kind":"OC","mask":255,"msb":19,"words":[null,null,1,1,11,1,15,null,15,null,15,1,null,null,11,null,11,null,11,11,11,11,11,11,15,11,null,null,11,11,3,11,15,null,11,11,11,3,2,11,null,1,11,11,null,15,15,1,15,15,14,15,15,14,11,14,11,null,11,3,11,15,8,3,null,11,null,11,11,11,null,11,null,null,15,15,9,10,15,15,11,10,15,11,15,11,10,15,11,10,11,1,null,null,11,11,11,11,10,11,null,15,11,10,11,11,1,15,3,11,10,11,15,15,15,11,8,11,8,15,9,9,9,11,9,null,9,1,11,11,null,11,11,11,null,null,11,11,11,11,11,11,null,2,15,15,11,11,11,3,15,null,15,15,10,11,11,11,11,11,11,11,11,1,null,15,11,11,11,11,11,11,11,null,null,null,15,11,15,null,2,11,2,11,3,3,3,15,3,null,3,11,15,null,14,10,null,11,1,3,11,null,11,11,11,15,11,15,1,null,null,null,14,11,10,11,11,11,11,null,11,15,15,11,11,11,9,1,15,14,11,9,1,15,14,11,11,11,11,11,9,8,11,9,11,11,11,11,11,11,11,10,11,null,11,11],"pins":[{"pin":12,"signal":"via E079 → CONG BBOT H"},{"pin":11,"signal":"CONG SPA MUX 01 H"},{"pin":10,"signal":"CONG ROM SPA 00 H"},{"pin":9,"signal":"CONG SPA MUX 00 H"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)L","Pin 6 · CONF ROM ADRS 01 (1)L","Pin 7 · CONF ROM ADRS 02 (1)L","Pin 4 · CONF ROM ADRS 03 (1)L","Pin 3 · CONF ROM ADRS 04 (1)L","Pin 2 · CONF ROM ADRS 05 (1)L","Pin 1 · CONF ROM ADRS 06 (1)L","Pin 15 · CONF ROM ADRS 07 (1)L"]},{"board":"M7261","chip":"E106","part":"23-A17A2","page":92,"kind":"OC","mask":0,"msb":15,"words":[6,15,null,12,7,7,14,12,13,14,14,14,12,14,14,12,14,13,14,14,14,15,13,14,6,14,15,13,14,6,13,14,14,15,14,14,null,12,13,8,14,7,14,15,null,null,null,14,14,10,7,14,13,14,null,14,12,14,6,null,6,15,null,13,14,14,null,6,13,6,6,6,14,6,14,6,null,7,14,7,null,null,null,14,14,14,14,14,14,14,8,null,14,14,14,14,14,14,14,14,14,4,13,15,null,12,8,13,14,14,8,12,14,null,14,14,14,14,14,14,null,null,14,14,14,null,14,14,14,14,null,6,14,6,14,6,12,6,14,6,13,7,15,7,14,15,13,14,13,14,14,7,15,13,13,null,7,15,13,14,14,14,null,null,14,12,7,13,8,7,13,15,6,13,6,14,13,12,7,12,14,13,null,null,14,null,14,15,6,null,14,null,6,14,7,4,12,14,null,14,15,4,15,15,7,7,15,7,14,13,7,null,14,12,14,null,14,14,12,14,14,14,null,13,14,12,14,14,null,null,14,13,14,14,12,12,12,12,null,14,null,14,null,null,14,13,null,13,null,13,14,12,14,14,null,null],"pins":[{"pin":12,"signal":"CONG ROM SPA 02 H"},{"pin":11,"signal":"CONG SP WRITE L"},{"pin":10,"signal":"CONG BTOP H"},{"pin":9,"signal":"gated by E094 and clock → CONG BA CLOCK L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)H","Pin 6 · CONF ROM ADRS 01 (1)H","Pin 7 · CONF ROM ADRS 02 (1)H","Pin 4 · CONF ROM ADRS 03 (1)H","Pin 3 · CONF ROM ADRS 04 (1)H","Pin 2 · CONF ROM ADRS 05 (1)H","Pin 1 · CONF ROM ADRS 06 (1)H","Pin 15 · CONF ROM ADRS 07 (1)H"]},{"board":"M7261","chip":"E116","part":"23-A19A2","page":92,"kind":"OC","mask":255,"msb":11,"words":[null,null,15,15,15,15,15,null,15,null,7,15,null,null,15,null,7,null,15,15,15,15,15,15,15,15,null,null,15,15,7,15,15,null,15,1,15,15,15,15,null,15,15,15,null,15,15,15,15,15,15,5,15,15,6,15,6,null,15,15,6,15,15,2,null,15,null,2,15,15,null,15,null,null,15,15,15,15,15,15,15,6,15,6,15,5,15,15,5,15,15,15,null,null,7,15,15,7,15,14,null,15,7,15,14,15,15,7,15,15,15,15,14,15,14,5,14,15,10,15,14,15,10,15,2,null,15,15,15,15,null,15,15,15,null,null,15,15,15,15,15,15,null,15,15,15,15,15,15,15,15,null,15,15,0,15,1,15,15,15,15,15,15,15,null,15,15,15,15,15,15,15,15,null,null,null,14,15,14,null,14,15,10,15,14,6,10,7,2,null,15,15,7,null,15,6,null,2,15,7,15,null,15,15,15,14,15,15,15,null,null,null,15,15,15,15,15,15,15,null,15,15,15,15,15,5,6,15,7,15,15,2,15,7,15,15,15,15,15,15,7,15,15,7,15,15,15,15,15,15,14,15,15,null,15,14],"pins":[{"pin":12,"signal":"CONG DATI L"},{"pin":11,"signal":"CONG DATO L"},{"pin":10,"signal":"CONG ALLOW BYTE L"},{"pin":9,"signal":"CONG CKOFF L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)L","Pin 6 · CONF ROM ADRS 01 (1)L","Pin 7 · CONF ROM ADRS 02 (1)L","Pin 4 · CONF ROM ADRS 03 (1)L","Pin 3 · CONF ROM ADRS 04 (1)L","Pin 2 · CONF ROM ADRS 05 (1)L","Pin 1 · CONF ROM ADRS 06 (1)L","Pin 15 · CONF ROM ADRS 07 (1)L"]},{"board":"M7261","chip":"E104","part":"23-A05A2","page":92,"kind":"OC","mask":0,"msb":7,"words":[8,11,null,15,15,12,13,12,11,11,13,12,12,13,15,12,14,11,13,13,13,15,12,11,12,13,15,12,11,12,12,0,12,15,11,11,null,11,11,12,14,15,14,15,null,null,null,11,11,15,12,12,11,12,null,14,12,11,12,null,8,15,null,12,12,15,null,15,12,12,12,12,12,15,0,15,null,12,0,12,null,null,null,14,14,14,14,14,14,14,15,null,11,13,13,13,13,13,13,13,13,0,12,15,null,11,12,11,12,15,15,12,15,null,15,15,15,15,13,13,null,null,13,13,13,null,13,13,11,15,null,12,12,12,12,12,12,15,12,15,12,12,15,12,13,15,12,15,12,11,0,12,15,12,12,null,12,15,12,8,15,12,null,null,11,12,15,12,15,15,12,12,12,15,15,15,12,12,15,12,15,12,null,null,14,null,12,11,12,null,12,null,15,15,12,8,4,12,null,12,15,8,15,15,12,15,15,15,11,12,15,null,14,12,11,null,13,15,12,12,12,12,null,12,14,12,13,12,null,null,14,12,12,12,12,12,12,12,null,12,null,14,null,null,11,12,null,12,null,12,12,12,11,11,null,null],"pins":[{"pin":12,"signal":"CONG BMODE 01 H"},{"pin":11,"signal":"CONG BMODE 00 H"},{"pin":10,"signal":"CONG ROM ALEG 0 L"},{"pin":9,"signal":"CONG ROM ALEG 1 L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)H","Pin 6 · CONF ROM ADRS 01 (1)H","Pin 7 · CONF ROM ADRS 02 (1)H","Pin 4 · CONF ROM ADRS 03 (1)H","Pin 3 · CONF ROM ADRS 04 (1)H","Pin 2 · CONF ROM ADRS 05 (1)H","Pin 1 · CONF ROM ADRS 06 (1)H","Pin 15 · CONF ROM ADRS 07 (1)H"]},{"board":"M7261","chip":"E113","part":"23-A18A2","page":92,"kind":"OC","mask":255,"msb":3,"words":[null,null,15,15,15,15,15,null,15,null,15,0,null,null,15,null,14,null,15,15,15,15,15,9,15,15,null,null,12,15,11,15,15,null,12,15,12,12,15,15,null,15,8,15,null,15,12,15,6,15,15,15,6,15,13,15,15,null,12,12,13,6,15,11,null,6,null,15,13,0,null,15,null,null,12,15,15,4,15,12,15,15,15,0,15,15,4,10,15,4,15,3,null,null,15,15,15,15,15,15,null,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,4,15,4,10,15,15,15,15,15,null,3,3,15,15,null,15,15,15,null,null,15,15,2,2,2,2,null,15,10,10,2,15,13,12,13,null,15,12,5,15,15,15,15,15,15,15,15,15,null,10,15,15,15,15,15,15,15,null,null,null,15,12,15,null,4,12,4,15,15,15,15,15,11,null,5,0,15,null,15,13,null,11,15,15,15,null,15,13,12,15,7,13,15,null,null,null,15,15,15,15,9,13,13,null,13,13,15,1,15,15,15,15,15,15,15,15,15,15,15,15,15,15,13,15,15,15,15,15,12,15,13,13,9,15,15,15,15,null,13,13],"pins":[{"pin":12,"signal":"CONG BUT 03 L"},{"pin":11,"signal":"CONG BUT 02 L"},{"pin":10,"signal":"CONG BUT 00 L"},{"pin":9,"signal":"CONG BUT 01 L"}],"inputs":["Pin 5 · CONF ROM ADRS 00 (1)L","Pin 6 · CONF ROM ADRS 01 (1)L","Pin 7 · CONF ROM ADRS 02 (1)L","Pin 4 · CONF ROM ADRS 03 (1)L","Pin 3 · CONF ROM ADRS 04 (1)L","Pin 2 · CONF ROM ADRS 05 (1)L","Pin 1 · CONF ROM ADRS 06 (1)L","Pin 15 · CONF ROM ADRS 07 (1)L"]},{"chip":"E044","part":"23-A01A1","board":"M7260","page":74,"inputs":["CONG SP WRITE H","CONG ROM SPA 00 H","CONG ROM SPA 01 H","CONG ROM SPA 02 H","CONG ROM SPA 03 H"],"pins":[{"pin":1,"signal":"DPB ALEG 07 L"},{"pin":2,"signal":"DPB ALEG 06 L"},{"pin":3,"signal":"DPB ALEG 04 L"},{"pin":4,"signal":"DPB ALEG 05 L"},{"pin":5,"signal":"DPA ALEG 01 L"},{"pin":6,"signal":"DPA ALEG 00 L"},{"pin":7,"signal":"DPA ALEG 03 L"},{"pin":9,"signal":"DPA ALEG 02 L"}],"kind":"OC","words":[255,78,115,15,187,63,255,255,251,59,255,255,191,127,255,255,123,255,253,255,255,255,255,255,255,255,255,255,255,243,255,255],"note":"A0…A4: pins 10…14. DPB (p. 65) labels A1…A4 as CONB SPA 00 H through CONB SPA 03 H. Pin 10 is the least significant address bit in the table. The schematic gives the prefix on pin 3 as DPB, not DBP. For the output type of both ROM formats, see the KD11-B Maintenance Manual, EK-KD11B-MM-001, §4.2."},{"chip":"E053","part":"23-A02A1","board":"M7260","page":74,"inputs":["DPF IR 12 (1)H","DPF IR 13 (1)H","DPF IR 14 (1)H","DPF IR 15 (1)H","DPA RUN GND L"],"pins":[{"pin":1,"signal":"DPF C CLK L"},{"pin":2,"signal":"CONF CIN H"},{"pin":3,"signal":"CONF ALU MODE H"},{"pin":4,"signal":"CONF ALU S0 L"},{"pin":5,"signal":"CONF ALU S1 L"},{"pin":6,"signal":"CONF ALU S2 L"},{"pin":7,"signal":"CONF ALU S3 L"},{"pin":9,"signal":"DPF DISAB V BIT ROM H"}],"kind":"OC","words":[255,133,74,141,189,165,48,255,255,133,74,141,189,165,50,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"note":"A0…A4: pins 10…14. DPF (p. 69) shows A4 tied to ground. Addresses 020…037 (octal) all contain 000 in the listing and cannot be selected on the board. The schematic labels pin 9 DPF DISAB VBIT ROM H."},{"chip":"E054","part":"23-A03A1","board":"M7260","page":75,"inputs":["DPF IR 08 (1)H","DPF IR 09 (1)H","DPF IR 10 (1)H","DPF IR 07 (1)H","DPF IR 06 (1)H"],"pins":[{"pin":1,"signal":"CONF ALU S3 L"},{"pin":2,"signal":"CONF ALU S2 L"},{"pin":3,"signal":"CONF ALU S1 L"},{"pin":4,"signal":"CONF ALU S0 L"},{"pin":5,"signal":"CONF ALU MODE H"},{"pin":6,"signal":"CONF CIN H"},{"pin":7,"signal":"DPF C CLK L"},{"pin":9,"signal":"DPF COP L"}],"kind":"OC","words":[255,255,156,169,191,255,255,255,255,255,224,47,183,255,255,255,255,255,149,0,187,255,255,255,154,255,207,144,179,255,255,255],"note":"A0…A4: pins 10…14. DPF (p. 69) labels pin 11 DPF IR 09 (1)H; the listing uses DPR. The address and bit order in 23A03A1.bin match the printed listing."},{"chip":"E065","part":"23-A04A1","board":"M7260","page":75,"inputs":["DPF IR 00 (1)H","DPF IR 02 (1)H","DPF IR 01 (1)H","CONE BUT IR DECODE L","DPG CC L"],"pins":[{"pin":1,"signal":"CONF MPC 01 L"},{"pin":2,"signal":"CONF MPC 02 L"},{"pin":3,"signal":"CONF MPC 03 L"},{"pin":4,"signal":"CONF MPC 04 L"},{"pin":5,"signal":"CONF MPC 05 L"},{"pin":6,"signal":"CONF MPC 06 L"},{"pin":7,"signal":"CONF MPC 07 L"},{"pin":9,"signal":"DPG WAIT L"}],"kind":"OC","words":[203,203,203,203,203,203,203,203,255,255,255,255,255,255,255,255,239,102,162,136,180,237,255,255,255,127,255,255,255,255,255,255],"note":"A0…A4: pins 10…14. See DPG (p. 70). Pin 9 is WAIT, not an MPC bit."},{"chip":"E059","part":"23-A05A1","board":"M7260","page":76,"inputs":["DPF IR 15 (1)H","DPF IR 14 (1)H","DPF IR 13 (1)H","DPF IR 12 (1)H","CONE BUT DESTINATION L"],"pins":[{"pin":1,"signal":"CONF ALU S2 L"},{"pin":2,"signal":"CONF ALU S0 L"},{"pin":3,"signal":"DPG CAL SOURCE L"},{"pin":4,"signal":"DPG BYTE L"},{"pin":5,"signal":"DPG CMP OR BIT L"},{"pin":6,"signal":"DPG DIS ALU S BITS H"},{"pin":7,"signal":"DPG MOVE L"},{"pin":9,"signal":"DPF CODE 0 L"}],"kind":"OC","words":[223,223,219,211,203,195,91,120,155,147,219,211,203,195,223,223,223,223,219,211,203,195,91,91,155,147,219,211,203,195,223,223],"note":"A0…A4: pins 10…14. DPG (p. 70) labels pin 5 DPG CMP+BIT L. The address and bit order in 23A05A1.bin match the printed listing."},{"chip":"E066","part":"23-A06A1","board":"M7260","page":76,"inputs":["DPF IR 07 (1)H","DPF IR 06 (1)H","DPF IR 10 (1)H","DPF IR 09 (1)H","DPF IR 08 (1)H"],"pins":[{"pin":1,"signal":"DPG BYTE L"},{"pin":2,"signal":"DPF ROTATE L"},{"pin":3,"signal":"DPF SET CARRY L"},{"pin":4,"signal":"DPF CODE 0 L"},{"pin":5,"signal":"CONG B MODE 00 H"},{"pin":6,"signal":"CONG ROM ALEG 0 L"},{"pin":7,"signal":"DPF CODE 1 L"},{"pin":9,"signal":"DPF DISAB V BIT ROM H"}],"kind":"OC","words":[255,255,255,182,245,245,229,229,183,55,243,63,1,255,255,255,1,255,255,255,1,255,255,255,95,63,55,247,255,255,255,255],"note":"A0…A4: pins 10…14. DPF (p. 69) labels pin 3 DPF SET COUT L and pin 9 DPF DISAB VBIT ROM H. The address and bit order in 23A06A1.bin match the printed listing."},{"chip":"E078","part":"23-A08A1","board":"M7260","page":77,"inputs":["DPF IR 15 (1)H","DPF IR 10 (1)H","DPF IR 09 (1)H","DPF IR 08 (1)H","DPF IR 11 (1)H"],"pins":[{"pin":1,"signal":"DPG CAL DEST L"},{"pin":2,"signal":"DPG JSR L"},{"pin":3,"signal":"DPG CAL BRANCH L"},{"pin":4,"signal":"DPG TRAP L"},{"pin":5,"signal":"DPG EMT L"},{"pin":6,"signal":"DPG BYTE L"},{"pin":7,"signal":"DPG 54 L"},{"pin":9,"signal":"DPG ODD BYTE = 0 L"}],"kind":"OC","words":[127,251,251,251,251,251,251,251,251,251,251,251,251,251,251,251,252,239,254,222,254,222,255,255,252,247,255,255,190,158,255,255],"note":"A0…A4: pins 10…14. DPG (p. 70) connects pin 2 to the shared DPG JMP OR JSR L line. The ROM listing calls this PROM’s contribution DPG JSR L."},{"chip":"E077","part":"23-A10A1","board":"M7260","page":77,"inputs":["DPG CAL DEST L","DPG JMP L OR JSR L","DPG JMP L","DPG SWAB L","CONG JMP OR JSR L"],"pins":[{"pin":1,"signal":"CONF MPC 07 L"},{"pin":2,"signal":"CONG CKOFF L"},{"pin":3,"signal":"CONF MPC 05 L"},{"pin":4,"signal":"CONF MPC 04 L"},{"pin":5,"signal":"CONF MPC 03 L"},{"pin":6,"signal":"CONF MPC 02 L"},{"pin":7,"signal":"CONF MPC 01 L"},{"pin":9,"signal":"CONF MPC 00 L"}],"kind":"OC","words":[255,255,255,255,255,255,255,255,223,255,223,255,175,255,255,255,255,255,255,255,255,255,215,255,111,255,111,255,111,255,238,245],"note":"A0…A4: pins 10…14. Names in the table follow the ROM listing. On DPG (p. 70), E077 pin 11 is DPG JMP OR JSR L, pin 14 is CONE JMP OR JSR L, and pin 2 is CONF PRE AUX L."},{"chip":"E083","part":"23-A11A1","board":"M7260","page":78,"inputs":["DPF IR 05 (1)H","DPF IR 04 (1)H","DPF IR 03 (1)H","DPF IR 06 (1)H","DPF IR 07 (1)H"],"pins":[{"pin":1,"signal":"DPG JMP L"},{"pin":2,"signal":"DPG SWAB L"},{"pin":3,"signal":"DPG JMP L OR JSR L"},{"pin":4,"signal":"DPG CC L"},{"pin":5,"signal":null},{"pin":6,"signal":"DPG CAL DEST L"},{"pin":7,"signal":"DPG RTS L"},{"pin":9,"signal":"DPG CC OR OPERATE L"}],"kind":"OC","words":[127,255,255,255,255,255,255,255,218,218,218,218,218,218,218,218,191,119,255,119,255,119,255,119,221,221,221,221,221,221,221,221],"note":"A0…A4: pins 10…14. DPG (p. 70) labels pin 3 DPG JMP OR JSR L; pin 5 is unlabeled. The address and bit order in 23A11A1.bin match the printed listing."},{"chip":"E069","part":"23-A12A1","board":"M7260","page":78,"inputs":["DPF CODE 1 DEL (1)L","DPF CODE 0 DEL (1)L","DPE NEG DEL (1)H","DPD ALEG 15 DEL (1)L","DPD BLEG 15 DEL (1)L"],"pins":[{"pin":1,"signal":null},{"pin":2,"signal":null},{"pin":3,"signal":null},{"pin":4,"signal":null},{"pin":5,"signal":null},{"pin":6,"signal":"DPF SET COUT L"},{"pin":7,"signal":"DPF SET V L"},{"pin":9,"signal":null}],"kind":"OC","words":[223,159,191,255,255,223,255,223,255,223,255,223,191,255,223,159,223,223,191,191,255,255,255,255,255,255,255,255,191,191,223,223],"note":"A0…A4: pins 10…14. Names in the table follow the ROM listing. DPF (p. 69) labels A0…A4 as DPF CODE 1 L, DPF CODE 0 L, DPE NEG H, DPD A15 L, and DPD BLEG 15 L, respectively. Only pins 6 and 7 have named outputs."},{"chip":"E072","part":"23-A03A2","board":"M7260","page":79,"inputs":["DPE CC ZERO (1)H","DPE CC COUT (1)H","DPE CC NEG (1)H","DPE CC VBIT (1)H","DPF IR 10 (1)H","DPF IR 09 (1)H","DPF IR 08 (1)H","DPF IR 15 (1)H"],"pins":[{"pin":12,"signal":"CONF MPC 04 L"},{"pin":11,"signal":"CONF MPC 01 L"},{"pin":10,"signal":"CONF MPC 02 L"},{"pin":9,"signal":"CONF MPC 03 L"}],"kind":"OC","words":[15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,3,3,3,3,5,5,5,5,5,5,5,5,3,3,3,3,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,5,5,5,5,5,5,5,5,3,5,3,5,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,5,5,5,5,3,3,3,3,3,3,3,3,5,5,5,5,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,3,3,3,3,3,3,3,3,5,3,5,3,3,3,3,3,5,5,5,5,3,3,3,3,5,5,5,5,3,3,3,3,3,3,3,3,5,5,5,5,5,5,5,5,3,5,5,5,3,5,5,5,3,5,5,5,3,5,5,5,3,3,5,5,3,3,5,5,3,3,5,5,3,3,5,5,5,5,5,5,3,3,3,3,5,5,5,5,3,3,3,3,5,5,5,5,5,5,5,5,3,3,3,3,3,3,3,3,5,3,3,3,5,3,3,3,5,3,3,3,5,3,3,3,5,5,3,3,5,5,3,3,5,5,3,3,5,5,3,3],"note":"A0…A7: pins 5, 6, 7, 4, 3, 2, 1, 15. The 256×4 listing spans pp. 79–82 (64 addresses per page). DPG (p. 70) omits CC in DPE ZERO (1)H, DPE COUT (1)H, DPE NEG (1)H, and DPE VBIT (1)H. Bit 0 is pin 12, not pin 9."},{"chip":"E071","part":"23-A07A1","board":"M7261","page":98,"inputs":["Pin 10 · CONA TRAN OUT L","Pin 11 · CONA INT 1 H (E053/10)","Pin 12 · CONA INT 2 H (E053/11)","Pin 13 · CONA INT 3 H (E053/12)","Pin 14 · CONA INT 0 H (E053/9)"],"pins":[{"pin":1,"signal":"CONG LOAD PSW L"},{"pin":2,"signal":"CONG SP WRITE L"},{"pin":3,"signal":"CONA LOAD L CLK PSW L"},{"pin":4,"signal":"CONA LOAD MODEM PSW L"},{"pin":5,"signal":"CONA XMIT L"},{"pin":6,"signal":"CONA RECEIVE L"},{"pin":7,"signal":"CONA REG ADDR L"},{"pin":9,"signal":"CONA INT TRAN SYNC L"}],"kind":"OC","words":[255,255,255,255,126,255,123,255,61,191,127,255,255,255,127,255,87,223,103,239,95,223,111,239,255,255,255,255,255,255,255,255],"note":"DATO address decoder (CONA, p. 85). Pin 15 must be low. A1…A4 come from E053, not directly from the Unibus. Both PROM formats have open-collector outputs (KD11-B Maintenance Manual, §4.2)."},{"chip":"E072","part":"23-A09A1","board":"M7261","page":99,"inputs":["Pin 10 · CONA TRAN IN L","Pin 11 · CONA INT 1 H (E053/10)","Pin 12 · CONA INT 2 H (E053/11)","Pin 13 · CONA INT 3 H (E053/12)","Pin 14 · CONA INT 0 H (E053/9)"],"pins":[{"pin":1,"signal":"CONG ENAB PSW L"},{"pin":2,"signal":"CONG ENAB SPR L"},{"pin":3,"signal":"CONG ENAB SPL L"},{"pin":4,"signal":"CONA ENAB SWITCH REG L"},{"pin":5,"signal":"CONA ENAB MODEM PSW L"},{"pin":6,"signal":"CONA ENAB ALU L"},{"pin":7,"signal":"CONA INT TRAN SYNC L"},{"pin":9,"signal":"CONA ENAB L CLK PSW L"}],"kind":"OC","words":[255,255,255,255,158,255,63,255,153,255,191,255,255,255,151,255,143,255,143,255,159,255,159,255,255,255,255,255,255,255,255,255],"note":"DATI address decoder (CONA, p. 85). Pin 15 must be low. Pin 7 shares the INT TRAN SYNC line with E071/9."},{"chip":"E108","part":"23-A14A1","board":"M7261","page":101,"inputs":["Pin 10 · E099/3 = NAND(CONE LOAD (1)L, CONE DEP (1)L)","Pin 11 · E099/6 = NAND(CONE LOAD (1)L, CONE EXAM (1)L)","Pin 12 · CONE CONT (1)L","Pin 13 · CONE 1ST EXAM (1)H","Pin 14 · CONE 1ST DEP (1)H"],"pins":[{"pin":1,"signal":"CONF MPC 03 L"},{"pin":2,"signal":"CONF MPC 02 L"},{"pin":3,"signal":"CONF MPC 01 L"},{"pin":4,"signal":"CONF MPC 04 L"},{"pin":5,"signal":"CONF MPC 00 L"},{"pin":6,"signal":"CONE DEP SW L"},{"pin":7,"signal":"CONE EXAM SW L"},{"pin":9,"signal":"CONF MPC 05 L"}],"kind":"OC","words":[248,251,251,251,251,202,168,238,248,251,235,235,187,202,172,238,248,251,251,219,219,218,168,238,4,0,0,0,0,0,0,0],"note":"Console switches (CONE, p. 90). NAND refers to the electrical levels at the inputs. Pin 15: CONE BUT SWITCHES L. The raw word is not the next microaddress."},{"chip":"E024","part":"23-A01A2","board":"M7261","page":102,"inputs":["Pin 5 · CONC BR 07 (1)L","Pin 6 · CONC BR 06 (1)L","Pin 7 · CONI L CLK INT L","Pin 4 · CONC BR 05 (1)L","Pin 3 · CONC BR 04 (1)L","Pin 2 · DPE PSW 07 (0)H","Pin 1 · DPE PSW 06 (0)H","Pin 15 · DPE PSW 05 (0)H"],"pins":[{"pin":12,"signal":"CONC SET BG 04 L"},{"pin":11,"signal":"CONC SET BG 05 L"},{"pin":10,"signal":"CONC SET BG 06 L"},{"pin":9,"signal":"CONC SET BG 07 L"}],"kind":"OC","words":[15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,14,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,13,7,15,7,15,7,11,7,14,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,15,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,14,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,15,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,14,7,11,7,15,7,11,7,13,7,11,7,15,7,11,7,15],"note":"Bus priority (CONC, p. 88; data on pp. 102–105). Pins 13 and 14 must be low. The SET outputs are upstream of the E025 inverters and the E026 grant register."},{"chip":"E053","part":"23-A02A2","board":"M7261","page":106,"inputs":["Pin 5 · CONA BA 02 (1)H","Pin 6 · CONA BA 01 (1)H","Pin 7 · CONA BA 00 (1)H","Pin 4 · CONA BA 03 (1)H","Pin 3 · CONA BA 04 (1)H","Pin 2 · CONA BA 05 (1)H","Pin 1 · CONA BA 07 (1)H","Pin 15 · CONA BA 06 (1)H"],"pins":[{"pin":12,"signal":"CONA INT 3 H"},{"pin":11,"signal":"CONA INT 2 H"},{"pin":10,"signal":"CONA INT 1 H"},{"pin":9,"signal":"CONA INT 0 H"}],"kind":"OC","words":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,0,5,0,0,0,0,0,0,0,0,8,12,10,14,5,5,5,5,7,0,0,0,7,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,2],"note":"Internal address decoder (CONA, p. 85; data on pp. 106–109). Pins 13 and 14 must be low. The four outputs feed A3, A2, A1, and A4 of E071/E072; signal names follow the KD11-B Maintenance Manual, Fig. 4-1. The address at the PROM pins is not the low byte of the Unibus address."},{"chip":"E107","part":"23-A09A2","board":"M7261","page":110,"inputs":["Pin 5 · CONB STACKFLOW (1)L","Pin 6 · CONH PDWN SYNC (1)L","Pin 7 · CONI L CLK INT L","Pin 4 · CONE STOP (1)L","Pin 3 · DPH RCD INT L","Pin 2 · DPH XMIT INT L","Pin 1 · DPG WAIT L","Pin 15 · DPE T DEL (1)L"],"pins":[{"pin":12,"signal":"CONF MPC 00 L"},{"pin":11,"signal":"CONF MPC 02 L"},{"pin":10,"signal":"CONF MPC 01 L"},{"pin":9,"signal":"CONF MPC 04 L"}],"kind":"OC","words":[12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,7,9,10,9,11,9,10,9,7,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,14,9,10,9,11,9,10,9,2,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,7,9,10,9,11,9,10,9,7,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,5,9,10,9,11,9,10,9,14,9,null,null,null,null,null,null,null],"note":"BUT SERVICE (CONE, p. 90). Pin 13 (CONC BR GRANT H) and pin 14 (CONE BUT SERVICE L) must both be low. Raw bits D1 and D2 appear on pin 11 (MPC 02) and pin 10 (MPC 01), respectively. The last complete word on pp. 110–113 is at octal address 370; 371–377 are unknown. This board revision does not use a PROM for the 23-A13A1 pattern on p. 100: the parts list (p. 84) and schematic (p. 90) show E110 (74154) decoding the service request in the next stage."}],"steps":{"101":["A145","377",11],"13":["B-1","147",12],"103":["B-2","146",13],"102":["B-3","040",14],"197":["B2-2","040",15],"219":["B2-2A","040",16],"221":["B2-2B","040",17],"227":["B2-2C","040",18],"11":["B2-2D","040",19],"32":["BG-1","305",20],"37":["BT-1","245",21],"74":["CC-1","040",22],"105":["CCM-1","350",23],"232":["CCM-2","112",24],"206":["CCS-1","276",25],"190":["CCS-2","270",26],"186":["CCS-3","062",27],"203":["CD1-1","303",28],"195":["CD1-2","374",29],"252":["CD1-3","314",30],"204":["CD1-4","372",31],"250":["CD1-5","302",32],"202":["CD2-1","337",33],"223":["CD2-2","313",34],"207":["CE1-1","307",35],"199":["CE1-2","326",36],"214":["CE1-3","302",37],"205":["CE2-1","371",38],"249":["CE2-2","317",39],"201":["CL-1","375",40],"253":["CL-2","367",41],"247":["CL-3","302",42],"64":["CS-1","322",43],"210":["CS-2","321",44],"209":["CS-3","040",45],"65":["D0-1","154",46],"111":["D0-2","142",47],"114":["D0-3","332",48],"109":["D0-3A","332",49],"218":["D0-4","040",50],"67":["D1-1","200",51],"128":["D1-2","210",52],"136":["D1-3","143",53],"115":["D1-4","334",54],"220":["D1-5","065",55],"53":["D1-6","305",56],"69":["D2-1","331",57],"217":["D2-2","341",58],"225":["D2-3","200",59],"71":["D3-1","160",60],"112":["D3-2","070",61],"56":["D3-3","071",62],"57":["D3-4","072",63],"58":["D3-5","200",64],"73":["D4-1","341",65],"75":["D5-1","070",66],"77":["D6-1","075",67],"61":["D6-2","077",68],"63":["D6-3","057",69],"47":["D6-4","300",70],"192":["D6-5","200",71],"79":["D7-1","310",72],"200":["D7-2","104",73],"68":["D7-3","320",74],"208":["D7-4","106",75],"70":["D7-5","071",76],"110":["DB0-1","144",77],"116":["DB0-2","304",78],"196":["DB0-3","040",79],"72":["DBF-1","041",80],"168":["DF-1","163",81],"184":["DO-1","123",82],"117":["DO-10","342",83],"226":["DO-11","135",84],"93":["DO-12","136",85],"94":["DO-13","137",86],"95":["DO-14","140",87],"96":["DO-15","141",88],"97":["DO-16","142",89],"98":["DO-17","143",90],"99":["DO-18","065",91],"83":["DO-2","124",92],"84":["DO-3","125",93],"85":["DO-4","126",94],"86":["DO-5","127",95],"87":["DO-6","130",96],"88":["DO-7","131",97],"89":["DO-8","132",98],"90":["DO-9","145",99],"8":["ERT-1","245",100],"38":["ERT1A","003",101],"107":["ERT1B","245",102],"9":["ET-1","245",103],"172":["ET-10","255",104],"173":["ET-11","256",105],"174":["ET-12","257",106],"175":["ET-13","305",107],"165":["ET-2","246",108],"166":["ET-3","247",109],"167":["ET-5","226",110],"150":["ET-6","251",111],"169":["ET-7","252",112],"170":["ET-8","253",113],"171":["ET-9","254",114],"3":["ET2-2","004",115],"4":["ET2-3","036",116],"30":["ET2-5","037",117],"31":["ET2-6","051",118],"41":["ET2-7","252",119],"50":["F-1","053",120],"43":["F-2","365",121],"245":["F-3","364",122],"244":["F-4","061",123],"49":["F-5","001",124],"33":["H-1","302",125],"194":["H-2","300",126],"213":["INT-1","246",127],"187":["IT-1","245",128],"132":["J1-1","260",129],"176":["J1-2","040",130],"138":["J2-1","261",131],"177":["J2-1A","262",132],"178":["J2-2","214",133],"140":["J2-3","206",134],"134":["J2-4","216",135],"142":["J2-5","263",136],"179":["J2-6","264",137],"180":["J2-7","265",138],"181":["J2-8","040",139],"34":["LC-1","245",140],"108":["MB-0","240",141],"160":["MB-1","152",142],"106":["MB-2","040",143],"35":["PF-1","245",144],"5":["R1-1","221",145],"145":["R1-2","222",146],"146":["R1-3","223",147],"147":["R1-4","224",148],"148":["R1-5","225",149],"149":["R1-6","332",150],"151":["R2-1","230",151],"152":["R2-2","231",152],"153":["R2-3","232",153],"154":["R2-4","234",154],"156":["R2-6","235",155],"157":["R2-7","236",156],"158":["R2-8","237",157],"159":["R2-9","305",158],"0":["RS-1","241",159],"161":["RS-1A","347",160],"231":["RS-2","074",161],"60":["RS-3","351",162],"233":["RS-4","305",163],"239":["RST-1","305",164],"1":["RT-1","245",165],"129":["S0-1","007",166],"7":["S0-2","001",167],"131":["S1-1","244",168],"164":["S1-2","007",169],"133":["S2-1","301",170],"193":["S2-2","014",171],"12":["S2-3","244",172],"135":["S3-1","016",173],"14":["S3-2","017",174],"15":["S3-3","134",175],"92":["S3-4","274",176],"188":["S3-5","244",177],"137":["S4-1","014",178],"139":["S5-1","017",179],"141":["S6-1","025",180],"21":["S6-2","026",181],"22":["S6-3","027",182],"23":["S6-4","030",183],"24":["S6-5","244",184],"143":["S7-1","032",185],"26":["S7-2","033",186],"27":["S7-3","034",187],"28":["S7-4","035",188],"29":["S7-5","134",189],"118":["SB1-1","172",190],"122":["SB1-2","173",191],"123":["SB1-3","174",192],"124":["SB1-4","144",193],"100":["SB1-5","176",194],"126":["SB1-6","177",195],"127":["SB1-7","006",196],"6":["SB1-8","155",197],"119":["SB2-1","012",198],"10":["SB2-2","220",199],"144":["SB2-3","022",200],"18":["SB2-4","023",201],"19":["SB2-5","024",202],"20":["SB2-6","031",203],"25":["SB2-7","330",204],"216":["SB2-8","163",205],"39":["SBF-1","001",206],"55":["SBO-1","346",207],"230":["SBO-2","324",208],"212":["SBO-3","340",209],"224":["SBO-4","361",210],"241":["SBO-5","050",211],"40":["SBO-6","020",212],"16":["SBO-7","052",213],"42":["SBO-8","047",214],"78":["SC-1","040",215],"17":["T-1","245",216],"234":["U1-1","162",217],"235":["U2-1","163",218],"236":["U3-1","164",219],"237":["U4-1","165",220],"251":["U5-1","163",221],"52":["URTR","245",222],"48":["URTX","245",223],"51":["W-1","040",224]},"fields":["NXT","NXT","NXT","NXT","NXT","NXT","NXT","NXT","ALU","ALU","ALU","ALU","ALU","CRI","FSH","AUX","PSW","SP1","SP3","DIP","SM0","SP0","SM1","BBT","BAR","BTP","SPF","SP2","CKO","ABT","TNS","TNS","ALG","ALG","BRG","BRG","BUT","BUT","BUT","BUT"]}</script>
+<script>
+'use strict';
+const {chips,steps,fields}=JSON.parse(document.getElementById('model').textContent);
+// The July '76 DPG print routes E077/2 to PRE AUX; CKOFF is the older listing label.
+function outputNet(c, p) {
+  if (c.board === 'M7260' && c.chip === 'E077' && p.pin === 2) return 'CONF PRE AUX L';
+  if (c.board === 'M7260' && c.chip === 'E066' && p.pin === 5) return 'CONG BMODE 00 H';
+  return p.signal;
+}
+
+// Electrical levels throughout: 0 = low, 1 = high, null = not known.
+// For an OC contribution, 1 means release; only the wire's pull-up gives High.
+function wireSnapshot(chips, mpc, ir, opt) {
+  const and = (...v) => v.includes(0) ? 0 : v.includes(null) ? null : 1;
+  const not = x => x === null ? null : 1-x;
+  const or = (...v) => not(and(...v.map(not)));
+  const getBit = (v, i) => v === null ? null : (v >> i) & 1;
+  const override = (choice, expected) => choice === 'auto' ? expected : choice === '?' ? null : Number(choice);
+  const entries = new Map(), signals = new Map();
+  const board = (name, ic) => chips.find(c => c.board === name && c.chip === ic);
+  const dp = ic => board('M7260', ic), ctl = ic => board('M7261', ic);
+  const normal = opt.normal ? 0 : null; // active-low enables, no BUS ERROR or PROC INIT
+  const input = s => {
+    const match = /^DPF IR (\d+) \(1\)H$/.exec(s);
+    if (match) return getBit(ir, Number(match[1]));
+    return s === 'DPA RUN GND L' ? 0 : signals.get(s) ?? null;
+  };
+  function read(c, disable, condition) {
+    const inputs = c.inputs.map(input);
+    let candidates;
+    if (c.mask !== undefined) candidates = [mpc ^ c.mask];
+    else candidates = Array.from(c.words.keys()).filter(a =>
+      inputs.every((v,i) => v === null || v === getBit(a,i)));
+    const address = candidates.length === 1 ? candidates[0] : null;
+    const missing = address === null ? c.inputs.filter((_,i) => inputs[i] === null) : [];
+    entries.set(c, c.pins.map(({pin,signal}, i) => {
+      // Some outputs do not depend on every address bit. Never treat a missing word as zero.
+      const values = new Set(candidates.map(a => getBit(c.words[a],i)));
+      const bit = values.size === 1 ? values.values().next().value : null;
+      return {c, pin, signal, i, address, missing, bit, disable, condition, level:or(disable,bit)};
+    }));
+    return entries.get(c);
+  }
+  const rawBut = ctl('E113').words[mpc ^ ctl('E113').mask];
+  // E113 M3..M0 feed E091 D1,D0,D2,D3 (CONG/CONE), not D3..D0.
+  const but = rawBut === null || !opt.normal ? null :
+    ((rawBut&8)>>2) | ((rawBut&4)>>2) | ((rawBut&2)<<1) | ((rawBut&1)<<3);
+  const f = n => but === null ? null : Number(but !== n); // E091 active-low Fn
+  const destination = override(opt.dest,f(10));
+  signals.set('CONE BUT DESTINATION L', destination);
+  signals.set('CONE BUT IR DECODE L', f(13));
+  const decode = read(dp('E059'),0,'15 grounded');
+  const aux = override(opt.aux, opt.normal && mpc === 0o163 ? 0 : null);
+  const sop = override(opt.sop,not(and(decode[2].level,not(aux))));
+  const sDisable = override(opt.e114,or(normal,decode[5].level));
+  for (const c of chips.filter(c => c.msb !== undefined))
+    read(c, c.chip === 'E114' ? sDisable : normal,
+      c.chip === 'E114' ? '13 (DIS ALU S BITS) and 14 (PROC INIT) both low' : '13 and 14 both low');
+  read(dp('E053'), aux, '15 low (CONF AUX CONTROL L)');
+  read(dp('E054'), sop, '15 low (DPF SOP L)');
+  const sop2 = read(dp('E066'), sop, '15 low (DPF SOP L)');
+
+  // DPG opcode decoders feed the branch PROMs as well as a few discrete gates.
+  const group = ir === null ? null : Number(((ir >> 12) & 7) !== 0);
+  const group1 = read(dp('E078'),group,'15 low (IR14..12 = 000)');
+  const group2 = read(dp('E083'),group1[7].level,'15 low (DPG ODD BYTE=0 L)');
+  const calDest = and(group1[0].level,group2[5].level);
+  const jmpJsr = and(group1[1].level,group2[2].level);
+  for (const [s,v] of [
+    ['DPG CAL DEST L',calDest],['DPG JMP L OR JSR L',jmpJsr],
+    ['DPG CC L',group2[3].level],['DPG JMP L',group2[0].level],
+    ['DPG SWAB L',group2[1].level],['CONG JMP OR JSR L',f(14)]
+  ]) signals.set(s,v);
+  read(dp('E065'),group1[7].level,'15 low (DPG ODD BYTE=0 L)');
+  read(dp('E077'),and(f(6),f(14)),'15 low (CONE ENAB UNARY L)');
+  read(dp('E072'),or(f(13),group1[2].level),'13 and 14 low (CAL BRANCH and BUT IR DECODE)');
+  read(ctl('E108'),f(5),'15 low (CONE BUT SWITCHES L)');
+  read(ctl('E107'),or(f(3),null),'13 and 14 low (BR GRANT and BUT SERVICE)');
+  read(ctl('E071'),null,'15 low (E060/8, internal address select)');
+
+  const nets = new Map();
+  for (const c of chips.filter(c => c.msb !== undefined))
+    for (const driver of entries.get(c)) nets.set(driver.signal,[driver]);
+  for (const [c,outputs] of entries) {
+    if (c.msb !== undefined) continue;
+    for (const d of outputs) {
+      const name = outputNet(c,d);
+      if (nets.has(name)) nets.get(name).push(d);
+    }
+  }
+  function gate(net, board, probe, active, condition) {
+    nets.get(net).push({board,probe,level:not(active),condition});
+  }
+  const bmode0 = and(...nets.get('CONG BMODE 00 H').map(d=>d.level));
+  gate('CONG BMODE 01 H','M7261','E078/3',and(bmode0,not(sop2[1].level)),
+    'BMODE 00 H and DPF ROTATE H both high');
+  const src = not(or(f(13),decode[2].level));
+  const dest = or(not(destination),not(or(f(13),calDest)));
+  function branch(n, board, probe, active, when) {
+    gate('CONF MPC 0'+n+' L',board,probe,active,when);
+  }
+  for (const [ic,active,term,rows] of [
+    ['E071',src,'BUT IR DECODE L and CAL SOURCE L both low',[[7,3],[1,11,9],[2,6,10],[3,8,11]]],
+    ['E073',dest,'CONE BUT DESTINATION H high',[[6,3],[1,11,3],[2,6,4],[3,8,5]]]
+  ]) for (const [n,p,i] of rows)
+    branch(n,'M7260',ic+'/'+p,i === undefined ? active : and(active,getBit(ir,i)),
+      term + (i === undefined ? '' : ', IR'+i+' high'));
+  const byte = and(decode[3].level,group1[5].level,sop2[0].level);
+  const byteBranch = not(or(f(12),byte));
+  const nonMod = or(not(decode[4].level),not(jmpJsr),
+    and(not(group1[6].level),getBit(ir,6),getBit(ir,7)));
+  for (const [n,probe,active,when] of [
+    [6,'E089/8',null,'E089/9 high (error/overflow logic)'],
+    [5,'E089/2',byteBranch,'BUT BYTE L and BYTE L both low'],
+    [4,'E109/11',and(byteBranch,null),'BUT BYTE L and BYTE L both low, BA00 high'],
+    [4,'E089/6',and(not(f(8)),null),'BUT INTERRUPT L and INTR SYNC (1)L both low'],
+    [4,'E089/4',not(or(f(13),group1[3].level)),'BUT IR DECODE L and TRAP L both low'],
+    [3,'E089/12',not(or(f(13),group1[4].level)),'BUT IR DECODE L and EMT L both low'],
+    [2,'E089/10',not(or(f(13),group2[6].level)),'BUT IR DECODE L and RTS L both low'],
+    [1,'E109/8',and(not(f(9)),decode[6].level),'BUT MOVE L low, MOVE L high'],
+    [0,'E109/6',and(not(f(9)),byte),'BUT MOVE L low, BYTE L high'],
+    [0,'E109/3',and(not(f(4)),nonMod),'BUT NON MOD L low, ENAB NON MOD H high']
+  ]) branch(n,'M7261',probe,active,when);
+  return nets;
+}
+
+const $=id=>document.getElementById(id);
+const oct=(n,len=3)=>n.toString(8).padStart(len,'0');
+const binary=(n,len)=>n.toString(2).padStart(len,'0');
+function address(text,limit) {
+  const t=text.trim();
+  return /^[0-7]{1,3}$/.test(t) && parseInt(t,8)<limit ? parseInt(t,8) : null;
+}
+function cell(row,text){const td=row.insertCell();td.textContent=text;return td}
+function source(page,text){
+  const a=document.createElement('a');a.href='https://bitsavers.org/pdf/dec/pdp11/1105/1105_RevAH_Engineering_Drawings_Jul76.pdf#page='+page;a.textContent=text;return a;
+}
+function drive(kind,b){
+  if(b===null)return 'unknown';
+  if(kind==='OC')return b?'releases line':'pulls low';
+  if(kind==='3S')return b?'High':'Low';
+  return 'ROM bit '+b+' (driver type unknown)';
+}
+const bit=(w,i)=>w===null?null:(w>>i)&1;
+const selected=()=>chips[Number($('chip').value)];
+let dump=null, loadToken=0;
+function resetDump(){
+  loadToken++;dump=null;$('bin').value='';$('dumpstatus').textContent='';
+}
+function showPhysical(index,a){
+  if (Number($('chip').value)!==index)resetDump();
+  $('chip').value=String(index);$('addr').value=oct(a);renderProm();
+  $('physical').scrollIntoView();$('addr').focus({preventScroll:true});
+}
+const gateIds=['aux','sop','dest','e114'];
+for(const id of gateIds){
+  const pair=id==='e114';
+  for(const [text,v] of [['Auto','auto'],['Unknown','?'],[pair?'Both low':'Low','0'],[pair?'Either high':'High','1']])
+    $(id).add(new Option(text,v));
+  $(id).addEventListener('change',renderStep);
+}
+function resetPins(){for(const id of gateIds)$(id).value='auto'}
+const driverName=d=>d.probe??d.c.chip+'/'+d.pin;
+const boardName=d=>d.board??d.c.board;
+const isAlu=s=>/^CONF (ALU S[0-3] L|ALU MODE H|CIN H)$/.test(s);
+function wireLevel(signal,drivers){
+  if(drivers.some(d=>d.level===0))return 'Low';
+  if(!isAlu(signal))return 'Not resolved';
+  return drivers.some(d=>d.level===null)?'Conditional':'High';
+}
+function driverLine(d){
+  const line=document.createElement('div');line.className='driver';
+  const pin=document.createElement('b');pin.className='probe';pin.textContent=driverName(d);
+  const action=d.level===0?'pulls low':d.level===1?'releases':
+    !d.c?'pulls low if '+d.condition:d.bit===0?'pulls low if '+d.condition:
+    d.disable===0?'depends on selected ROM bit':'depends on ROM bit and enable';
+  line.append(pin,' · '+boardName(d)+' — '+action);
+  const detail=document.createElement('small');
+  if(d.c){
+    if(d.address!==null){
+      const b=document.createElement('button');b.type='button';b.textContent=oct(d.address);
+      b.title='Inspect '+boardName(d)+' '+driverName(d)+' at physical address '+oct(d.address);
+      b.addEventListener('click',()=>showPhysical(chips.indexOf(d.c),d.address));
+      const w=d.c.words[d.address];
+      detail.append('Addr ',b,' → '+(w===null?'unlisted word':oct(w,Math.ceil(d.c.pins.length/3)))+' · ');
+    }else{
+      const missing=document.createElement('details'),head=document.createElement('summary');
+      head.textContent='Pin address unknown';missing.append(head,'Needed: '+d.missing.join('; '));detail.append(missing);
+    }
+    detail.append('M'+d.i+'='+ (d.bit??'?')+' · '+d.condition+' · '+
+      (d.disable===0?'enabled':d.disable===1?'disabled':'enable unknown'));
+  }else if(d.level!==null)detail.textContent='Pulls low when '+d.condition+'.';
+  line.append(detail);return line;
+}
+function renderStep(){
+  const m=address($('mpc').value,256),body=$('lines');
+  body.replaceChildren();$('s3').textContent='';
+  if(m===null){$('step').textContent='Invalid MPC. Enter 000–377 octal.';return}
+  const text=$('ir').value.trim(),ir=text?parseInt(text,8):null;
+  if(text && (!/^[0-7]{1,6}$/.test(text)||ir>65535)){
+    $('step').textContent='Invalid IR. Enter 000000–177777 octal, or leave blank for unknown.';return;
+  }
+  const opt=Object.fromEntries(gateIds.map(id=>[id,$(id).value]));opt.normal=$('normal').checked;
+  const nets=wireSnapshot(chips,m,ir,opt);
+  const step=steps[m],query=$('filter').value.trim().toUpperCase();
+  $('step').textContent='MPC '+oct(m)+' · '+(step?step[0]+' · NXT base '+step[1]+
+    ' · transcription line '+step[2]:'not listed: control-store word unknown.')+
+    ' · IR '+(ir===null?'unknown':oct(ir,6))+' · '+(opt.normal?'normal execution assumed':'normal enables not assumed')+
+    (opt.aux==='auto'?(opt.normal && m===0o163?' · E053/15 assumed Low at D1-4':' · E053/15 unknown'):
+    ' · E053/15 override: '+({'0':'Low','1':'High','?':'unknown'})[opt.aux]);
+  const s3='CONF ALU S3 L',level=wireLevel(s3,nets.get(s3));
+  const pulling=nets.get(s3).filter(d=>d.level===0).map(d=>driverName(d)+' · '+boardName(d));
+  const pending=nets.get(s3).filter(d=>d.level===null).map(driverName);
+  $('s3').textContent=s3+': '+level+(pulling.length?' — pulled low by '+pulling.join(', '):
+    level==='High'?' — all three drivers release':'')+(pending.length?' — unresolved: '+pending.join(', '):'')+
+    ' → E027/3 (after inverter): '+({Low:'High',High:'Low',Conditional:'unknown'})[level]+'.';
+  const ordered=[...nets].sort(([s,[a]],[t,[b]])=>Number(isAlu(t))-Number(isAlu(s)) ||
+    (b.c.msb+b.i)-(a.c.msb+a.i));
+  ordered.forEach(([signal,drivers])=>{
+    const d=drivers[0],n=d.c.msb-3+d.i,field=fields[39-n];
+    if(![signal,field,...drivers.flatMap(x=>[driverName(x),boardName(x),x.c?.part])]
+      .join(' ').toUpperCase().includes(query))return;
+    const r=body.insertRow();for(const t of [n,field,signal])cell(r,t);
+    const level=wireLevel(signal,drivers),result=cell(r,level),note=document.createElement('small');
+    note.textContent=level==='Not resolved'?'Other drivers not ruled out':level==='High'?'Pull-up':
+      level==='Conditional'?'Check unknown inputs':'';
+    result.append(note);
+    const list=cell(r,'');for(const driver of drivers)list.append(driverLine(driver));
+  });
+  if(!body.rows.length){const td=cell(body.insertRow(),'No signal matches this filter.');td.colSpan=5}
+}
+function renderProm(){
+  const c=selected(),a=address($('addr').value,c.words.length),body=$('outputs');
+  $('pins').replaceChildren();$('note').replaceChildren();body.replaceChildren();
+  if(a===null){$('word').textContent='Invalid PROM address. For '+c.chip+', enter 000–'+oct(c.words.length-1)+' octal.';return}
+  const w=c.words[a],width=c.pins.length,known=c.words.filter(v=>v!==null).length;
+  const m=c.mask===undefined?null:a^c.mask;
+  $('word').textContent=c.board+' '+c.chip+' · '+c.part+' · address '+oct(a)+' → '+
+    (w===null?'no known reference value':oct(w,Math.ceil(width/3))+' octal = '+binary(w,width)+' binary')+
+    (m===null?'':' · logical MPC '+oct(m)+' ('+(steps[m]?.[0]??'not listed')+')')+
+    ' · reference covers '+known+'/'+c.words.length+' addresses.';
+  for(let i=width-1;i>=0;i--){
+    const p=c.pins[i],v=bit(w,i),r=body.insertRow();
+    const net=outputNet(c,p),label=net!==p.signal?net+' (listing: '+p.signal+')':net;
+    for(const text of ['D'+i,c.chip+'/'+p.pin,label??'unlabeled',v??'?',drive(c.kind,v)])cell(r,text);
+    const d=dump?(dump[a]>>i)&1:null;
+    const td=cell(r,d===null?'–':v===null?d+' · no reference':d===v?d+' · match':d+' · mismatch');
+    if(d!==null && v!==null && d!==v)td.className='bad';
+  }
+  $('pins').textContent='Address at the IC (pin levels): '+c.inputs.map((s,i)=>
+    'A'+i+' = '+((a>>i)&1?'H':'L')+' ['+(s??'unlabeled')+']').join(' · ');
+  const info=m===null?'':(' Both enable pins (13 and 14) must be low. '+
+    (c.mask?'(1)L address lines: invert all 8 bits to get the logical MPC.':'(1)H address lines: pin address = MPC.'));
+  $('note').append(source(c.page,'Engineering Drawings, PDF p. '+c.page),info+' '+(c.note??''));
+  if(m!==null){
+    const b=document.createElement('button');b.type='button';b.textContent='Show MPC '+oct(m);
+    b.addEventListener('click',()=>{if(address($('mpc').value,256)!==m)resetPins();$('mpc').value=oct(m);$('filter').value='';renderStep();
+      $('micro').scrollIntoView();$('mpc').focus({preventScroll:true})});
+    $('note').append(' ',b);
+  }
+}
+async function loadBin(){
+  const token=++loadToken,c=selected(),file=$('bin').files[0];
+  dump=null;$('dumpstatus').textContent='';renderProm();
+  if(!file)return;
+  if(file.size!==c.words.length){$('dumpstatus').textContent='Wrong file size: expected '+c.words.length+' bytes.';return}
+  let bytes;
+  try{bytes=new Uint8Array(await file.arrayBuffer())}
+  catch(e){if(token===loadToken)$('dumpstatus').textContent='Cannot read file: '+e.message;return}
+  if(token!==loadToken)return;
+  if(bytes.some(v=>v>=2**c.pins.length)){$('dumpstatus').textContent='The file contains values wider than this PROM word. Check the dump format.';return}
+  dump=bytes;
+  const known=c.words.filter(w=>w!==null).length;
+  const bad=c.words.flatMap((w,i)=>w!==null && w!==bytes[i]?[oct(i)]:[]);
+  $('dumpstatus').textContent=file.name+': '+(known
+    ?'Mismatches: '+bad.length+' of '+known+' addresses compared.'+(bad.length?' Addresses: '+bad.join(', '):'')
+    :'no reference values are known; showing dump data without comparison.');renderProm();
+}
+for(const board of [...new Set(chips.map(c=>c.board))].sort()){
+  const g=document.createElement('optgroup');g.label=board;
+  chips.map((c,i)=>[c,i]).filter(([c])=>c.board===board)
+    .sort(([x],[y])=>x.chip.localeCompare(y.chip)).forEach(([c,i])=>{
+      g.append(new Option(c.chip+' · '+c.part+' · '+board,String(i)))});
+  $('chip').append(g);
+}
+$('chip').value=String(chips.findIndex(c=>c.chip==='E053' && c.board==='M7260'));
+for(const id of ['mpc','ir'])$(id).addEventListener('input',()=>{resetPins();renderStep()});
+$('normal').addEventListener('change',renderStep);$('filter').addEventListener('input',renderStep);
+$('example').addEventListener('click',()=>{
+  $('mpc').value='163';$('ir').value='110415';$('normal').checked=true;$('filter').value='';
+  resetPins();renderStep();
+});
+$('chip').addEventListener('change',()=>{resetDump();renderProm()});
+$('addr').addEventListener('input',renderProm);$('bin').addEventListener('change',loadBin);
+$('clear').addEventListener('click',()=>{resetDump();renderProm()});
+$('export').addEventListener('click',()=>{
+  const c=selected(),pins=c.pins.map((p,i)=>[p,i]).reverse();
+  const rows=[['Address pins (octal)','MPC (octal)','Reference (octal)',
+    ...pins.map(([p,i])=>'D'+i+' '+c.chip+'/'+p.pin+' '+(outputNet(c,p)??''))]];
+  c.words.forEach((w,a)=>rows.push([oct(a),c.mask===undefined?'':oct(a^c.mask),
+    w===null?'?':oct(w,Math.ceil(pins.length/3)),...pins.map(([,i])=>bit(w,i)??'?')]));
+  const csv=rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\r\n');
+  const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=[c.board,c.chip,c.part].join('-')+'.csv';
+  a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+});
+renderStep();renderProm();
+</script></body></html>
